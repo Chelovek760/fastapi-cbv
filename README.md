@@ -36,10 +36,11 @@ to upstream FastAPI changes instead of hard-coding a kwarg list.
 
 ## Requirements
 
-- **Python:** 3.13+
-- **FastAPI:** 0.115+ — continuously tested against the latest release, currently
-  **0.137.2**. The test suite specifically covers FastAPI 0.137+, where
-  `include_router` became lazy and broke `fastapi_utils.cbv`.
+- **Python:** 3.12+
+- **FastAPI:** 0.115+ — CI runs the test suite against Python 3.12/3.13 crossed
+  with FastAPI 0.115.0, 0.137.2, and the latest release. The suite specifically
+  covers FastAPI 0.137+, where `include_router` became lazy and broke
+  `fastapi_utils.cbv`.
 
 ## Install
 
