@@ -1,6 +1,6 @@
 [project]
 name = "fastapi-cbv-router"
-version = "0.1.1"
+version = "0.1.2"
 description = "Class-based views for FastAPI routers — a maintained, FastAPI 0.137+ compatible drop-in for fastapi_utils.cbv."
 authors = [{ name = "Vladimir Klychnikov" }]
 readme = "README.md"
@@ -9,7 +9,7 @@ license-files = ["LICENSE"]
 requires-python = ">=3.12"
 keywords = ["fastapi", "cbv", "class-based-views", "router", "dependency-injection"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Framework :: FastAPI",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",

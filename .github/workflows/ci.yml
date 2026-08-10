@@ -8,7 +8,7 @@ on:
     branches: [main]
 
 jobs:
-  checks:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,11 +24,38 @@ jobs:
         run: uv run ruff format --check .
       - name: Type check
         run: uv run mypy src
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+        # Oldest supported FastAPI and whatever is current. 0.137 is the release
+        # that made include_router lazy, which is the case this package exists for.
+        fastapi-version: ["0.115.0", "0.137.2", "latest"]
+    name: py${{ matrix.python-version }} / fastapi ${{ matrix.fastapi-version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: uv sync --dev
+      - name: Pin FastAPI
+        if: matrix.fastapi-version != 'latest'
+        run: uv pip install "fastapi==${{ matrix.fastapi-version }}"
+      - name: Upgrade FastAPI
+        if: matrix.fastapi-version == 'latest'
+        run: uv pip install --upgrade fastapi
+      - name: Show versions
+        run: uv run python -c "import fastapi, sys; print('fastapi', fastapi.__version__); print('python', sys.version)"
       - name: Test
-        run: uv run pytest -v
+        run: uv run --no-sync pytest -v
 
   publish:
-    needs: checks
+    needs: [lint, test]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment: pypi

@@ -27,6 +27,8 @@ T = TypeVar("T")
 
 CBV_CLASS_KEY = "__cbv_class__"
 
+_MISSING = object()
+
 
 def cbv(router: APIRouter) -> Callable[[type[T]], type[T]]:
     """Convert the decorated class into a class-based view for ``router``.
@@ -61,8 +63,8 @@ def _init_cbv(cls: type[Any]) -> None:
     keyword-only dependencies and stored on the instance, and updates
     ``__signature__`` so FastAPI knows what to pass when resolving ``Depends(cls)``.
     """
-    if getattr(cls, CBV_CLASS_KEY, False):
-        return  # Already initialized
+    if cls.__dict__.get(CBV_CLASS_KEY, False):
+        return  # Already initialized (checked on the class itself, not inherited from a CBV base)
     old_init: Callable[..., Any] = cls.__init__
     old_signature = inspect.signature(old_init)
     old_parameters = list(old_signature.parameters.values())[1:]  # drop `self`
@@ -87,7 +89,11 @@ def _init_cbv(cls: type[Any]) -> None:
 
     def new_init(self: Any, *args: Any, **kwargs: Any) -> None:
         for dep_name in dependency_names:
-            setattr(self, dep_name, kwargs.pop(dep_name))
+            # A CBV subclass pops every inherited dependency itself, so a CBV base's
+            # own ``new_init`` further down the chain finds nothing left to pop.
+            value = kwargs.pop(dep_name, _MISSING)
+            if value is not _MISSING:
+                setattr(self, dep_name, value)
         old_init(self, *args, **kwargs)
 
     cls.__signature__ = new_signature
@@ -95,35 +101,86 @@ def _init_cbv(cls: type[Any]) -> None:
     cls.__cbv_class__ = True
 
 
+def _owned_functions(cls: type[Any]) -> set[Any]:
+    """Collect functions this class is responsible for binding.
+
+    Walks the MRO but skips bases that were themselves decorated with ``@cbv``:
+    those already bound their own endpoints, and re-binding them here would
+    re-register the base's route with the subclass as ``self``.
+    """
+    functions: set[Any] = set()
+    for klass in cls.__mro__:
+        if klass is not cls and klass.__dict__.get(CBV_CLASS_KEY, False):
+            continue
+        functions.update(value for value in klass.__dict__.values() if inspect.isfunction(value))
+    return functions
+
+
+def _route_name(cls: type[Any], route: APIRoute | APIWebSocketRoute) -> str:
+    """Prefix the route name with the class name unless an explicit name was given.
+
+    FastAPI defaults ``route.name`` to the endpoint's ``__name__``; anything else
+    was passed explicitly as ``name=`` and must survive so ``url_path_for`` works.
+    """
+    if route.name != getattr(route.endpoint, "__name__", None):
+        return route.name
+    return f"{cls.__name__}.{route.name}"
+
+
 def _register_endpoints(router: APIRouter, cls: type[Any]) -> None:
-    functions = {func for _, func in inspect.getmembers(cls, inspect.isfunction)}
+    functions = _owned_functions(cls)
     cbv_routes = [
         route
         for route in list(router.routes)
         if isinstance(route, (APIRoute, APIWebSocketRoute)) and route.endpoint in functions
     ]
+    if not cbv_routes:
+        msg = (
+            f"@cbv found no routes for {cls.__name__!r} on this router. Endpoints must be "
+            f"registered with the same router instance passed to @cbv, and the @cbv decorator "
+            f"must be applied after the class body has defined them."
+        )
+        raise ValueError(msg)
     prefix_length = len(router.prefix)
     for route in cbv_routes:
         _update_endpoint_signature(cls, route)
         router.routes.remove(route)
         path = route.path[prefix_length:]
-        name = f"{cls.__name__}.{route.name}"
+        name = _route_name(cls, route)
         if isinstance(route, APIWebSocketRoute):
-            router.add_api_websocket_route(path, route.endpoint, name=name, dependencies=route.dependencies)
+            router.add_api_websocket_route(path, route.endpoint, **_copy_websocket_kwargs(router, route, name))
         else:
             router.add_api_route(path, route.endpoint, **_copy_route_kwargs(router, route, name))
 
 
-def _copy_route_kwargs(router: APIRouter, route: APIRoute, name: str) -> dict[str, Any]:
-    """Reconstruct ``add_api_route`` kwargs from an existing route.
+def _kwargs_from_route(
+    add_route: Callable[..., Any],
+    route: APIRoute | APIWebSocketRoute,
+    skip: set[str],
+) -> dict[str, Any]:
+    """Reconstruct an ``add_*_route`` call's kwargs from an existing route.
 
-    Pulls each parameter ``add_api_route`` accepts straight off the route object
-    (attribute names match parameter names), so new/removed FastAPI parameters are
-    handled automatically without editing this helper.
+    Pulls each parameter the method accepts straight off the route object (attribute
+    names match parameter names), so new/removed FastAPI parameters are handled
+    automatically without editing this helper. Parameters with no matching attribute
+    are skipped so an upstream addition cannot turn into an ``AttributeError``.
     """
+    sig = inspect.signature(add_route)
+    kwargs: dict[str, Any] = {}
+    for pname in sig.parameters:
+        if pname in skip:
+            continue
+        value = getattr(route, pname, _MISSING)
+        if value is not _MISSING:
+            kwargs[pname] = value
+    return kwargs
+
+
+def _copy_route_kwargs(router: APIRouter, route: APIRoute, name: str) -> dict[str, Any]:
+    """Reconstruct ``add_api_route`` kwargs from an existing route."""
     skip = {"self", "path", "endpoint", "name", "methods", "route_class_override"}
     sig = inspect.signature(router.add_api_route)
-    kwargs: dict[str, Any] = {pname: getattr(route, pname) for pname in sig.parameters if pname not in skip}
+    kwargs = _kwargs_from_route(router.add_api_route, route, skip)
     kwargs["name"] = name
     kwargs["methods"] = list(route.methods or [])
     if "route_class_override" in sig.parameters:
@@ -131,10 +188,23 @@ def _copy_route_kwargs(router: APIRouter, route: APIRoute, name: str) -> dict[st
     return kwargs
 
 
+def _copy_websocket_kwargs(router: APIRouter, route: APIWebSocketRoute, name: str) -> dict[str, Any]:
+    """Reconstruct ``add_api_websocket_route`` kwargs from an existing websocket route."""
+    kwargs = _kwargs_from_route(router.add_api_websocket_route, route, {"self", "path", "endpoint", "name"})
+    kwargs["name"] = name
+    return kwargs
+
+
 def _update_endpoint_signature(cls: type[Any], route: APIRoute | APIWebSocketRoute) -> None:
     """Inject ``Depends(cls)`` as the default for the endpoint's ``self`` parameter."""
     old_signature = inspect.signature(route.endpoint)
     old_parameters = list(old_signature.parameters.values())
+    if not old_parameters:
+        msg = (
+            f"CBV endpoint {cls.__name__}.{route.name} takes no arguments; it must accept "
+            f"'self' as its first parameter."
+        )
+        raise TypeError(msg)
     new_first = old_parameters[0].replace(default=Depends(cls))
     new_parameters = [new_first] + [p.replace(kind=inspect.Parameter.KEYWORD_ONLY) for p in old_parameters[1:]]
     route.endpoint.__signature__ = old_signature.replace(parameters=new_parameters)  # type: ignore[attr-defined]
