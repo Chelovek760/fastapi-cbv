@@ -1,46 +1,74 @@
 # Class-based views for FastAPI and FastMCP
 
-Both packages provide `@cbv` and support Python 3.12+. Each has its own source
-tree, tests, lockfile, CI workflow and release cycle.
+Group related HTTP routes or MCP tools in a Python class with `@cbv`.
+Declare a dependency once on the class and use it through `self` in each
+method. The framework creates a fresh instance for each request or tool call.
 
-| Package | Import | Release tag | Workflow |
-| --- | --- | --- | --- |
-| [fastapi-cbv-router](packages/fastapi-cbv-router/) | `from fastapi_cbv_router import cbv` | `fastapi-vX.Y.Z` | [fastapi.yml](.github/workflows/fastapi.yml) |
-| [fastmcp-cbv-router](packages/fastmcp-cbv-router/) | `from fastmcp_cbv_router import cbv` | `fastmcp-vX.Y.Z` | [fastmcp.yml](.github/workflows/fastmcp.yml) |
+Both packages support Python 3.12+ and work independently.
 
-## Development
+| Package | Use it for | Install |
+| --- | --- | --- |
+| [fastapi-cbv-router](packages/fastapi-cbv-router/) | HTTP and WebSocket routes on an `APIRouter` | `pip install fastapi-cbv-router` |
+| [fastmcp-cbv-router](packages/fastmcp-cbv-router/) | Tools on a `FastMCP` server or `LocalProvider` | `pip install fastmcp-cbv-router` |
 
-Run `make lint`, `make test` or `make build` from the repository root for both
-packages. To work on one package, run the commands in its directory.
+## FastAPI
 
-```bash
-cd packages/fastmcp-cbv-router
-uv sync --locked
-uv run --locked pytest
-uv build
+The router keeps its prefix and route settings. In this example,
+`GET /items?prefix=ap` returns `["apple", "apricot"]`.
+
+```python
+from fastapi import APIRouter, Depends, FastAPI
+from fastapi_cbv_router import cbv
+
+router = APIRouter()
+
+
+def get_items() -> list[str]:
+    return ["apple", "apricot", "pear"]
+
+
+@cbv(router)
+class Inventory:
+    items: list[str] = Depends(get_items)
+
+    @router.get("/items")
+    def search(self, prefix: str) -> list[str]:
+        return [item for item in self.items if item.startswith(prefix)]
+
+
+app = FastAPI()
+app.include_router(router)
 ```
 
-## Releases
+## FastMCP
 
-Each PyPI project needs a [trusted publisher](https://docs.pypi.org/trusted-publishers/)
-for GitHub owner `Chelovek760`, repository `fastapi-cbv`, environment `pypi`
-and the workflow filename in its row above. Use the filename alone, without
-`.github/workflows/`. For the first release of a new project, register a
-[pending publisher](https://pypi.org/manage/account/publishing/).
-The previous FastAPI workflow used `ci.yml`. Retire that publisher after
-verifying the new configuration.
+Mark each tool with `@tool`. The client sees a `search` tool with a single
+argument, `prefix`. FastMCP supplies the inventory through the constructor.
 
-1. In the package directory, set the release version using `uv version X.Y.Z`
-   and commit the updated `pyproject.toml` and `uv.lock` with the release changes.
-2. After merging, check out the tested commit on `main`.
-3. Push only the matching tag. For example, for FastMCP 0.1.0 run the following.
+```python
+from fastmcp import FastMCP
+from fastmcp.dependencies import Depends
+from fastmcp.tools import tool
+from fastmcp_cbv_router import cbv
 
-```bash
-git tag fastmcp-v0.1.0
-git push origin fastmcp-v0.1.0
+server = FastMCP("Inventory")
+
+
+def get_items() -> list[str]:
+    return ["apple", "apricot", "pear"]
+
+
+@cbv(server)
+class Inventory:
+    def __init__(self, items: list[str] = Depends(get_items)) -> None:
+        self.items = items
+
+    @tool
+    async def search(self, prefix: str) -> list[str]:
+        """Find items by prefix."""
+        return [item for item in self.items if item.startswith(prefix)]
 ```
 
-The release workflow checks the tag against the package version, runs tests,
-and builds a wheel and a source archive. A separate publish job uploads those
-artifacts to PyPI using GitHub OIDC. Branch pushes and pull requests only
-run checks and builds. Legacy tags like `v0.1.2` no longer trigger a release.
+See the [FastAPI guide](packages/fastapi-cbv-router/) for WebSockets and
+constructor injection, or the [FastMCP guide](packages/fastmcp-cbv-router/)
+for local providers and `dependency-injector`.

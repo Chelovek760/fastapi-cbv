@@ -6,12 +6,10 @@ Register instance methods as FastMCP tools. Each tool call gets a fresh view
 with its own dependencies. Works with Python 3.12+ and FastMCP 3.4.15 through
 3.x. FastAPI and `fastapi-cbv-router` are independent of this package.
 
-## Install from source
-
-Run this command from the directory containing this README.
+## Install
 
 ```bash
-pip install .
+pip install fastmcp-cbv-router
 ```
 
 ## FastMCP tools
@@ -66,26 +64,26 @@ from fastmcp.tools import tool
 from fastmcp_cbv_router import cbv
 
 
-class AddressService:
+class Catalog:
     def search(self, q: str) -> list[str]:
-        return [address for address in ["Arbat", "Tverskaya"] if address.startswith(q)]
+        return [item for item in ["apple", "apricot", "pear"] if item.startswith(q)]
 
 
 class Container(containers.DeclarativeContainer):
-    address_api_service = providers.Factory(AddressService)
+    catalog = providers.Factory(Catalog)
 
 
-server = FastMCP("addresses")
+server = FastMCP("inventory")
 
 
 @cbv(server)
-class AddressSearch:
+class InventorySearch:
     @inject
-    def __init__(self, service: AddressService = Provide["address_api_service"]) -> None:
+    def __init__(self, service: Catalog = Provide["catalog"]) -> None:
         self.service = service
 
     @tool
-    def search_address(self, q: str) -> list[str]:
+    def search_items(self, q: str) -> list[str]:
         return self.service.search(q)
 
 
