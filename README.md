@@ -69,6 +69,82 @@ class Inventory:
         return [item for item in self.items if item.startswith(prefix)]
 ```
 
-See the [FastAPI guide](packages/fastapi-cbv-router/) for WebSockets and
-constructor injection, or the [FastMCP guide](packages/fastmcp-cbv-router/)
-for local providers and `dependency-injector`.
+## Dependency injection with `dependency-injector`
+
+Install `dependency-injector` alongside the package you use. Start with
+this catalog and container, then add either example below in the same file.
+
+```python
+from dependency_injector import containers, providers
+from dependency_injector.wiring import Provide, inject
+
+
+class Catalog:
+    def search(self, prefix: str) -> list[str]:
+        return [item for item in ["apple", "apricot", "pear"] if item.startswith(prefix)]
+
+
+class Container(containers.DeclarativeContainer):
+    catalog = providers.Factory(Catalog)
+```
+
+### FastAPI constructor
+
+Use FastAPI's `Depends` around the `Provide` marker. The HTTP client only
+supplies `prefix`. The container creates a `Catalog` for the request.
+
+```python
+from fastapi import APIRouter, Depends, FastAPI
+from fastapi_cbv_router import cbv
+
+router = APIRouter()
+
+
+@cbv(router)
+class Inventory:
+    @inject
+    def __init__(self, catalog: Catalog = Depends(Provide["catalog"])) -> None:
+        self.catalog = catalog
+
+    @router.get("/items")
+    def search(self, prefix: str) -> list[str]:
+        return self.catalog.search(prefix)
+
+
+container = Container()
+container.wire(modules=[__name__])
+app = FastAPI()
+app.include_router(router)
+```
+
+### FastMCP constructor
+
+Place `Provide` directly on the constructor parameter. Each tool call
+gets a fresh `Catalog`, and only `prefix` appears in the tool schema.
+
+```python
+from fastmcp import FastMCP
+from fastmcp.tools import tool
+from fastmcp_cbv_router import cbv
+
+server = FastMCP("Inventory")
+
+
+@cbv(server)
+class Inventory:
+    @inject
+    def __init__(self, catalog: Catalog = Provide["catalog"]) -> None:
+        self.catalog = catalog
+
+    @tool
+    def search(self, prefix: str) -> list[str]:
+        """Find items by prefix."""
+        return self.catalog.search(prefix)
+
+
+container = Container()
+container.wire(modules=[__name__])
+```
+
+Wire the module that defines the class before serving requests. Call
+`container.unwire()` when shutting down the application.
