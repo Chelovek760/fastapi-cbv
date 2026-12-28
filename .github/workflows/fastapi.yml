@@ -40,6 +40,9 @@ jobs:
       - name: Pin FastAPI
         if: matrix.fastapi-version != 'latest'
         run: uv pip install "fastapi==${{ matrix.fastapi-version }}"
+      - name: Install legacy Starlette TestClient dependency
+        if: matrix.fastapi-version == '0.115.0'
+        run: uv pip install "httpx>=0.27,<1"
       - name: Upgrade FastAPI
         if: matrix.fastapi-version == 'latest'
         run: uv pip install --upgrade fastapi
