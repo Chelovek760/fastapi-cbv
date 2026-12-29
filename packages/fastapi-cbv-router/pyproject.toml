@@ -33,7 +33,7 @@ Issues = "https://github.com/Chelovek760/fastapi-cbv/issues"
 dev = [
     "pytest>=9.0.0",
     "pytest-asyncio>=1.2.0",
-    "httpx>=0.27",
+    "httpx2>=2.18.2,<3",
     "ruff>=0.14",
     "mypy>=2.0.0",
 ]
