@@ -4,12 +4,31 @@
 
 Register instance methods as FastMCP tools. Each tool call gets a fresh view
 with its own dependencies. Works with Python 3.12+ and FastMCP 3.4.15 through
-3.x. FastAPI and `fastapi-cbv-router` are independent of this package.
+4.x. FastAPI and `fastapi-cbv-router` are independent of this package.
 
 ## Install
 
 ```bash
 pip install fastmcp-cbv-router
+```
+
+To serve tools at `/mcp` in a FastAPI application, install
+`pip install fastmcp-cbv-router "fastapi[mcp]>=0.170.1"` and pass the server
+returned by `app.mcp()` to `@cbv`. Use FastMCP dependencies for these tools.
+
+```python
+from fastapi import FastAPI
+from fastmcp.tools import tool
+from fastmcp_cbv_router import cbv
+
+app = FastAPI()
+
+
+@cbv(app.mcp())
+class Greetings:
+    @tool
+    def greet(self, name: str) -> str:
+        return f"Hello, {name}!"
 ```
 
 ## FastMCP tools

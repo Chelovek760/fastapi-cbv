@@ -27,6 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.12", "3.13"]
+        fastmcp-version: ["3.4.15", "4.*"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,9 +37,16 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache-dependency-glob: packages/fastmcp-cbv-router/uv.lock
       - run: uv sync --locked --dev
+      - name: Install FastMCP version
+        run: uv pip install -e . "fastmcp==${{ matrix.fastmcp-version }}"
       - name: Check package isolation
         run: uv run --no-sync python -c "from importlib.util import find_spec; assert find_spec('fastapi') is None"
       - run: uv run --no-sync pytest -v
+      - name: Test FastAPI MCP integration
+        if: matrix.fastmcp-version == '4.*'
+        run: |
+          uv pip install -e . "fastapi[mcp]>=0.170.1" "fastmcp==4.*"
+          uv run --no-sync pytest -v tests/test_fastapi_mcp.py
 
   build:
     runs-on: ubuntu-latest

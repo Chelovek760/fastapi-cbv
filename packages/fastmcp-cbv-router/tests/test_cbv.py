@@ -45,11 +45,13 @@ async def test_local_provider_injects_constructor_per_call_and_preserves_schema(
         (search,) = await client.list_tools()
         assert search.name == "search_address"
         assert search.description == "Find an address."
-        assert search.annotations is not None
-        assert search.annotations.readOnlyHint
-        assert set(search.inputSchema["properties"]) == {"q", "limit"}
-        assert search.inputSchema["properties"]["q"]["minLength"] == 1
-        assert search.inputSchema["required"] == ["q"]
+        # MCP SDK v1 and v2 share the wire names but use different Python attributes.
+        metadata = search.model_dump(by_alias=True)
+        assert metadata["annotations"]["readOnlyHint"]
+        schema = metadata["inputSchema"]
+        assert set(schema["properties"]) == {"q", "limit"}
+        assert schema["properties"]["q"]["minLength"] == 1
+        assert schema["required"] == ["q"]
         assert events == []
         for _ in range(2):
             result = await client.call_tool("search_address", {"q": "Arbat"})
@@ -77,7 +79,9 @@ async def test_server_injects_class_attributes_and_method_dependencies() -> None
             return self.value
 
     async with Client(server) as client:
-        schemas = {t.name: set(t.inputSchema["properties"]) for t in await client.list_tools()}
+        schemas = {
+            t.name: set(t.model_dump(by_alias=True)["inputSchema"]["properties"]) for t in await client.list_tools()
+        }
         assert schemas == {"read": {"number"}, "other": set()}
         assert (await client.call_tool("read", {"number": 42})).data == "prefix-42-prefix!"
         assert (await client.call_tool("other", {})).data == "prefix"
@@ -147,7 +151,9 @@ async def test_two_views_share_a_provider_and_receive_context() -> None:
             return type(self).__name__
 
     async with Client(FastMCP("test", providers=[tools])) as client:
-        schemas = {t.name: set(t.inputSchema["properties"]) for t in await client.list_tools()}
+        schemas = {
+            t.name: set(t.model_dump(by_alias=True)["inputSchema"]["properties"]) for t in await client.list_tools()
+        }
         assert schemas == {"identify": set(), "other": set()}
         assert (await client.call_tool("identify", {})).data == "First:test"
         assert (await client.call_tool("other", {})).data == "Second"

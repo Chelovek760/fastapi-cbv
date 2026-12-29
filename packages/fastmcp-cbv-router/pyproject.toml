@@ -1,6 +1,6 @@
 [project]
 name = "fastmcp-cbv-router"
-version = "0.1.0"
+version = "0.1.1"
 description = "Class-based tools for FastMCP servers and local providers with per-call dependency injection."
 authors = [{ name = "Vladimir Klychnikov" }]
 readme = "README.md"
@@ -20,7 +20,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "fastmcp>=3.4.15,<4",
+    "fastmcp>=3.4.15,<5",
 ]
 
 [project.urls]
